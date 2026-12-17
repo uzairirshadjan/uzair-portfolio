@@ -1193,8 +1193,8 @@ input,textarea{border-radius:14px}
      say:"Let's keep things professional. I'm happy to help with any question about Uzair's work."}
   ];
   function guard(q){for(var i=0;i<GUARDS.length;i++){if(GUARDS[i].re.test(q))return GUARDS[i]}return null}
-  function count(){try{return +sessionStorage.getItem('floCount')||0}catch(e){return 0}}
-  function bump(){try{sessionStorage.setItem('floCount',count()+1)}catch(e){}}
+  function msgCount(){try{return +sessionStorage.getItem('floCount')||0}catch(e){return 0}}
+  function bump(){try{sessionStorage.setItem('floCount',msgCount()+1)}catch(e){}}
   function sayGuard(html){var d=add('bot guard',html.replace(/\n/g,'<br>'));return d}
 
   function ask(q){
@@ -1205,7 +1205,7 @@ input,textarea{border-radius:14px}
     lastAt=now;
     if(q.length>MAX_LEN){q=q.slice(0,MAX_LEN)}
     inp.value='';
-    if(count()>=MAX_MSGS){add('user',esc(q)); sayGuard("You've reached the message limit for this visit. For anything else, please email Uzair at "+M+"."); return}
+    if(msgCount()>=MAX_MSGS){add('user',esc(q)); sayGuard("You've reached the message limit for this visit. For anything else, please email Uzair at "+M+"."); return}
     repeats=(q.toLowerCase()===lastQ)?repeats+1:0; lastQ=q.toLowerCase();
     var g=guard(q);
     add('user', g&&g.secret ? '<i>[message hidden for your privacy]</i>' : esc(q));
@@ -1321,7 +1321,8 @@ input,textarea{border-radius:14px}
  *    with parallax on scroll and a soft spotlight that follows the cursor.
  * 2. Fluid cursor: a WebGL "ink" simulation (stable-fluids method: advection,
  *    vorticity, pressure solve) that leaves soft, jellyfish-like trails.
- * Both respect prefers-reduced-motion (override with ?motion=on) and pause when hidden.
+ * With prefers-reduced-motion (override with ?motion=on) the code stays still and the ink is gentler.
+ * Both pause when the tab is hidden.
  */
 (function () {
   'use strict';
@@ -1465,7 +1466,8 @@ input,textarea{border-radius:14px}
       if (!running) return;
       var dt = Math.min(0.05, (now - last) / 1000); last = now;
       var dy = scrollY - lastScroll; lastScroll = scrollY;
-      for (var i = 0; i < cols.length; i++) cols[i].off += cols[i].speed * dt + dy * cols[i].depth;
+      var k = reduce ? 0 : 1;   // reduced motion: code stays still, only the cursor spotlight moves
+      for (var i = 0; i < cols.length; i++) cols[i].off += k * (cols[i].speed * dt + dy * cols[i].depth);
       paint();
       requestAnimationFrame(frame);
     }
@@ -1504,7 +1506,6 @@ input,textarea{border-radius:14px}
       mx = e.clientX; my = e.clientY;
     }, { passive: true });
     document.addEventListener('mouseleave', function () { mx = my = smx = smy = -9999; });
-    if (reduce) return;
     document.addEventListener('visibilitychange', function () {
       running = !document.hidden;
       if (running) { last = performance.now(); lastScroll = scrollY; requestAnimationFrame(frame); }
@@ -1517,7 +1518,9 @@ input,textarea{border-radius:14px}
    * ===================================================================*/
   (function fluidCursor() {
     var canvas = document.getElementById('fluid');
-    if (!canvas || reduce) { if (canvas) canvas.style.display = 'none'; return; }
+    if (!canvas) return;
+    // The ink only moves when the visitor moves the pointer, so it stays on for everyone.
+    // With "reduce motion" turned on it is gentler: smaller, calmer and fades faster.
 
     var config = {
       SIM_RESOLUTION: 128,
@@ -1531,6 +1534,7 @@ input,textarea{border-radius:14px}
       SPLAT_FORCE: 6000,
       SHADING: true
     };
+    if (reduce) { config.DENSITY_DISSIPATION = 3.8; config.CURL = 1.5; config.SPLAT_RADIUS = 0.17; config.SPLAT_FORCE = 3800; }
 
     var params = { alpha: true, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false, premultipliedAlpha: true };
     var gl = canvas.getContext('webgl2', params), isWebGL2 = !!gl;
@@ -1871,10 +1875,10 @@ input,textarea{border-radius:14px}
         case 3: r = p; g = q; b = v; break; case 4: r = t; g = p; b = v; break; default: r = v; g = p; b = q; }
       return { r: r, g: g, b: b };
     }
-    var hue = 0.58;
+    var hue = 0.55;
     function nextColor(boost) {
-      hue += 0.003; if (hue > 0.66) hue = 0.56;            // cycles brand blue -> royal blue
-      var c = hsv(hue, 0.85, 1), k = 0.14 * (boost || 1);
+      hue += 0.003; if (hue > 0.63) hue = 0.52;            // cycles sky -> brand blue -> royal blue
+      var c = hsv(hue, 0.75, 1), k = 0.2 * (boost || 1);
       return { r: c.r * k, g: c.g * k, b: c.b * k };
     }
 
