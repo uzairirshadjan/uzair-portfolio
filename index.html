@@ -484,6 +484,18 @@ input,textarea{border-radius:14px}
 .vhelp ul{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
 .vhelp li b{color:var(--acc);font-weight:600}
 
+/* Contact form status */
+.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.btn:disabled{opacity:.7;cursor:wait;transform:none}
+.cf-status{padding:14px 16px;border-radius:16px;font-size:.9rem;line-height:1.55;border:1px solid var(--line);background:var(--card-hi);color:var(--muted)}
+.cf-status b{color:var(--text)}
+.cf-status.ok{border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.1)}
+.cf-status.ok b{color:#34d399}
+[data-theme=light] .cf-status.ok b{color:#047857}
+.cf-status.err,.cf-status.warn{border-color:rgba(245,185,66,.5);background:rgba(245,185,66,.1)}
+.cf-alt{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cf-alt .btn{padding:9px 16px;font-size:.84rem}
+
 @media (prefers-reduced-motion:reduce){html:not(.motion) *{animation:none!important;transition:none!important}html:not(.motion) .reveal{opacity:1;transform:none}}
 
 /* ---------- Responsive ---------- */
@@ -878,8 +890,10 @@ input,textarea{border-radius:14px}
       <form id="cf">
         <label>Name<input name="name" autocomplete="name" required></label>
         <label>Email<input name="email" type="email" autocomplete="email" required></label>
-        <label>Message<textarea name="message" required placeholder="Tell me about the process you want to automate..."></textarea></label>
-        <button class="btn btn-p" type="submit">Send message <span class="arrow">↗</span></button>
+        <label>Message<textarea name="message" required minlength="10" maxlength="3000" placeholder="Tell me about the process you want to automate..."></textarea></label>
+        <input type="checkbox" name="botcheck" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <button class="btn btn-p" type="submit" id="cfBtn">Send message <span class="arrow">↗</span></button>
+        <div class="cf-status" id="cfStatus" role="status" aria-live="polite" hidden></div>
       </form>
     </div>
   </div>
@@ -1107,12 +1121,41 @@ input,textarea{border-radius:14px}
   })},{threshold:.12});
   $$('.reveal').forEach(function(r,i){r.style.transitionDelay=(i%4)*70+'ms'; io.observe(r)});
 
-  /* ---------- Contact (opens email client) ---------- */
-  $('#cf').onsubmit=function(e){
-    e.preventDefault(); var d=new FormData(this);
-    var sub='Portfolio enquiry from '+d.get('name');
-    var msg=d.get('message')+'\n\n— '+d.get('name')+' ('+d.get('email')+')';
-    location.href='mailto:uzairirshadjan@gmail.com?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(msg);
+  /* ---------- Contact form ----------
+     Sends through Web3Forms (https://web3forms.com) straight to Uzair's inbox.
+     The access key is public by design: it can only deliver messages to that inbox.
+     If sending fails (or no key is set), visitors get Gmail / Outlook / copy buttons
+     so the message is never lost. */
+  var WEB3FORMS_KEY='a9384006-3beb-4580-88c6-aed41cd9baf3';   // Web3Forms access key
+  var TO='uzairirshadjan@gmail.com', cf=$('#cf'), cfBtn=$('#cfBtn'), cfSt=$('#cfStatus'), lastSent=0;
+  function cfShow(cls,html){cfSt.className='cf-status '+cls; cfSt.innerHTML=html; cfSt.hidden=false}
+  function cfBackup(sub,body,why){
+    var q='&su='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body);
+    cfShow('warn',esc(why)+' You can send it yourself in one click:'+
+      '<div class="cf-alt">'+
+      '<a class="btn btn-g" target="_blank" rel="noopener" href="https://mail.google.com/mail/?view=cm&fs=1&to='+TO+q+'">Send with Gmail</a>'+
+      '<a class="btn btn-g" target="_blank" rel="noopener" href="https://outlook.live.com/mail/0/deeplink/compose?to='+TO+'&subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body)+'">Send with Outlook</a>'+
+      '<a class="btn btn-g" href="mailto:'+TO+'?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body)+'">Email app</a>'+
+      '<button type="button" class="btn btn-g" id="cfCopy">Copy message</button></div>');
+    $('#cfCopy').onclick=function(){
+      var b=this, txt='To: '+TO+'\nSubject: '+sub+'\n\n'+body;
+      (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(function(){b.textContent='Copied ✓'},function(){b.textContent=TO})};
+  }
+  cf.onsubmit=function(e){
+    e.preventDefault();
+    var d=new FormData(cf), name=String(d.get('name')).trim(), email=String(d.get('email')).trim(), message=String(d.get('message')).trim();
+    if(d.get('botcheck')) return;                                   // hidden field only bots fill in
+    if(!name||!email||message.length<10){cfShow('err','Please fill in your name, email and a message of at least 10 characters.');return}
+    if(Date.now()-lastSent<30000){cfShow('err','Your message was just sent. Please wait a moment before sending another.');return}
+    var sub='Portfolio enquiry from '+name, body=message+'\n\n— '+name+' ('+email+')';
+    if(!WEB3FORMS_KEY){cfBackup(sub,body,'Online sending isn\'t set up yet.');return}
+    cfBtn.disabled=true; cfBtn.firstChild.nodeValue='Sending… '; cfShow('info','Sending your message…');
+    fetch('https://api.web3forms.com/submit',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},
+      body:JSON.stringify({access_key:WEB3FORMS_KEY,subject:sub,from_name:'Uzair Portfolio',name:name,email:email,message:message,botcheck:''})})
+      .then(function(r){return r.json().then(function(j){if(!r.ok||!j.success)throw new Error(j.message||'failed');return j})})
+      .then(function(){lastSent=Date.now(); cf.reset(); cfShow('ok','<b>Message sent ✓</b> Thanks, '+esc(name.split(' ')[0])+'. Uzair will reply to '+esc(email)+', usually within a day.')})
+      .catch(function(){cfBackup(sub,body,'Sorry, your message couldn\'t be sent right now.')})
+      .then(function(){cfBtn.disabled=false; cfBtn.firstChild.nodeValue='Send message '});
   };
   $('#yr').textContent=new Date().getFullYear();
 
